@@ -1,0 +1,22 @@
+{
+  "created_at": "2026-12-25T22:35:35",
+  "model": "Qwen/Qwen3-Embedding-0.6B",
+  "model_url": "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B",
+  "embedding_dim": 1024,
+  "query_prompt": "Instruct: Given a question about a fictional universe, retrieve knowledge base passages that answer the question\nQuery: ",
+  "index_type": "faiss.IndexFlatIP (векторы нормализованы, близость = косинус)",
+  "knowledge_base": "D:\\projects\\yandex-practicum-7-sprint\\rag\\knowledge_base",
+  "documents": 34,
+  "chunks": 104,
+  "chunk_size_tokens": 500,
+  "chunk_overlap_tokens": 75,
+  "tokens_total": 35792,
+  "device": "cpu",
+  "cpu": "Intel64 Family 6 Model 151 Stepping 2, GenuineIntel",
+  "seconds": {
+    "model_load": 7.4,
+    "chunking": 0.2,
+    "embeddings": 378.8,
+    "total": 386.4
+  }
+}
