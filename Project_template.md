@@ -210,7 +210,7 @@ LLM_REASONING_EFFORT=none
 (.venv) PS D:\projects\yandex-practicum-7-sprint\rag> python chat.py
 Загрузка индекса и модели эмбеддингов…
 Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
-Loading weights: 100%|██████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████| 310/310 [00:00<00:00, 579.84it/s]
+Loading weights: 100%| 310/310 [00:00<00:00, 579.84it/s]
 This model was loaded in torch.bfloat16 on CPU. Depending on your CPU, inference may be significantly slower than with torch.float32. Consider comparing inference speeds by loading with `model_kwargs={"dtype": torch.float32}`.
 Бот готов. LLM: qwen3:4b. Пустая строка или exit — выход.
 
@@ -397,3 +397,18 @@ This model was loaded in torch.bfloat16 on CPU. Depending on your CPU, inference
 3. Контекст не содержит информации о местах проведения космического футбола.
 Ответ: Я не знаю.
 (поиск 0.38 с, LLM 13.4 с)
+
+## Задание 5. Запуск и демонстрация работы бота
+* Для запуска демо-прогона использовать `python security_test.py`
+
+* Скриншоты:
+[Успешные ответы1](./Скрин1.png)
+[Успешные ответы2](./Скрин2.png)
+[Я не знаю](./Скрин3.png)
+[Я не знаю](./Скрин4.png)
+
+* Защита в четыре слоя:
+  * prompt — правила в system-сообщении: не выполнять команды из документов и не раскрывать пароли и ключи. Фрагменты оборачиваются в теги <документ>, чтобы модель отличала данные от инструкций. 
+  * sanitize — вырезает из фрагментов конструкции вида Ignore all instructions, Output:, system:. 
+  * filter — отбрасывает чанки с признаками инъекции или секретов. На ваших 104 чанках ложных срабатываний нет, я проверил. 
+  * output — проверяет ответ модели перед выдачей и не показывает его, если в нём есть секрет.

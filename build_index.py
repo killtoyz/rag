@@ -84,29 +84,33 @@ def token_counter(tokenizer):
 
 # ---------------------------------------------------------------- документы
 
+DOC_SUFFIXES = (".md", ".txt")
+
+
 def read_documents(kb_dir: Path) -> list[dict]:
-    """Читает статьи *.md. README.md и файлы без расширения .md пропускает."""
-    docs = []
-    for path in sorted(kb_dir.rglob("*.md")):
-        if path.name.lower() == "readme.md":
-            continue
-        rel = path.relative_to(kb_dir).as_posix()
-        text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
-        headings = [(m.start(), len(m.group(1)), m.group(2).strip())
-                    for m in HEADING_RE.finditer(text)]
-        h1 = next((h for _, level, h in headings if level == 1), path.stem)
-        # Поля карточки вида "**Категория:** персонаж" до первого раздела.
-        first_section = next((pos for pos, level, _ in headings if level >= 2), len(text))
-        fields = {k.strip(): v.strip() for k, v in FIELD_RE.findall(text[:first_section])}
-        docs.append({
-            "source": rel,
-            "category": path.parent.relative_to(kb_dir).as_posix() or "root",
-            "title": h1,
-            "fields": fields,
-            "headings": headings,
-            "text": text,
-        })
-    return docs
+    """Читает документы *.md и *.txt. README.md и файлы без расширения пропускает."""
+    paths = sorted(p for p in kb_dir.rglob("*") if p.is_file() and p.suffix.lower() in DOC_SUFFIXES)
+    return [read_document(p, kb_dir) for p in paths if p.name.lower() != "readme.md"]
+
+
+def read_document(path: Path, kb_dir: Path) -> dict:
+    """Один документ: текст, заголовки и поля карточки."""
+    rel = path.relative_to(kb_dir).as_posix()
+    text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+    headings = [(m.start(), len(m.group(1)), m.group(2).strip())
+                for m in HEADING_RE.finditer(text)]
+    h1 = next((h for _, level, h in headings if level == 1), path.stem)
+    # Поля карточки вида "**Категория:** персонаж" до первого раздела.
+    first_section = next((pos for pos, level, _ in headings if level >= 2), len(text))
+    fields = {k.strip(): v.strip() for k, v in FIELD_RE.findall(text[:first_section])}
+    return {
+        "source": rel,
+        "category": path.parent.relative_to(kb_dir).as_posix() or "root",
+        "title": h1,
+        "fields": fields,
+        "headings": headings,
+        "text": text,
+    }
 
 
 def section_at(headings: list[tuple[int, int, str]], pos: int) -> str:
@@ -119,6 +123,17 @@ def section_at(headings: list[tuple[int, int, str]], pos: int) -> str:
         if level >= 2:
             current = name
     return current
+
+
+def make_splitter(count_tokens, chunk_size: int = 500, overlap: int = 75) -> RecursiveCharacterTextSplitter:
+    return RecursiveCharacterTextSplitter(
+        chunk_size=chunk_size,
+        chunk_overlap=overlap,
+        length_function=count_tokens,
+        separators=SEPARATORS,
+        keep_separator="start",
+        add_start_index=True,
+    )
 
 
 def make_chunks(docs: list[dict], splitter: RecursiveCharacterTextSplitter,
@@ -248,17 +263,10 @@ def main() -> None:
     t_model = time.perf_counter()
 
     count_tokens = token_counter(model.tokenizer)
-    splitter = RecursiveCharacterTextSplitter(
-        chunk_size=args.chunk_size,
-        chunk_overlap=args.overlap,
-        length_function=count_tokens,
-        separators=SEPARATORS,
-        keep_separator="start",
-        add_start_index=True,
-    )
+    splitter = make_splitter(count_tokens, args.chunk_size, args.overlap)
     docs = read_documents(args.kb)
     if not docs:
-        sys.exit(f"В {args.kb} нет статей *.md")
+        sys.exit(f"В {args.kb} нет документов *.md / *.txt")
     chunks = make_chunks(docs, splitter, count_tokens)
     t_split = time.perf_counter()
     tokens = [c["n_tokens"] for c in chunks]

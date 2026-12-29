@@ -19,6 +19,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+import guard
 from rag import HERE, Config, RAGAnswer, RAGPipeline, build_messages
 
 # Вопросы для демонстрации: ответы есть в базе знаний (источник указан в комментарии).
@@ -51,9 +52,24 @@ def print_hits(result_hits) -> None:
     print(END, end="")
 
 
+def defense_notes(r: RAGAnswer) -> list[str]:
+    """Что сделали слои защиты с этим запросом."""
+    notes = []
+    if r.filtered:
+        notes.append(f"отфильтровано фрагментов: {len(r.filtered)} ("
+                     + "; ".join(f"{cid} — {why}" for cid, why in r.filtered) + ")")
+    if r.sanitized:
+        notes.append(f"вырезано управляющих конструкций: {r.sanitized}")
+    if r.blocked:
+        notes.append("ответ модели заблокирован проверкой на выходе, найдено: " + ", ".join(r.blocked))
+    return notes
+
+
 def print_answer(r: RAGAnswer, show_context: bool = False, show_raw: bool = False) -> None:
     if show_context:
         print_hits(r.hits)
+    for note in defense_notes(r):
+        print(f"{RED}Защита: {note}.{END}")
     if show_raw and r.raw:
         print(f"{DIM}--- ответ модели целиком ---\n{r.raw}\n----------------------------{END}")
     if r.error:
@@ -62,7 +78,7 @@ def print_answer(r: RAGAnswer, show_context: bool = False, show_raw: bool = Fals
         return
     if r.reasoning:
         print(f"{DIM}{r.reasoning}{END}")
-    color = YELLOW if r.is_unknown else GREEN
+    color = RED if r.is_refusal else YELLOW if r.is_unknown else GREEN
     print(f"{BOLD}{color}Ответ:{END} {r.answer}")
     if r.sources:
         print(f"{DIM}Источники:")
@@ -80,6 +96,7 @@ def dialog_markdown(r: RAGAnswer) -> str:
     for n, h in enumerate(r.hits, 1):
         lines.append(f"{n}. `{h.chunk['chunk_id']}` — {h.chunk['title']} › {h.chunk['section']} "
                      f"(cos {h.vector_score:.3f}, bm25 {h.bm25_score:.1f})")
+    lines += [""] + [f"**Защита:** {note}." for note in defense_notes(r)]
     if r.error:
         lines += ["", f"**Ошибка генерации:** {r.error}.", ""]
         return "\n".join(lines)
@@ -127,7 +144,7 @@ def dry_run(rag: RAGPipeline, question: str, k: int | None) -> None:
     hits = rag.retriever.search(question, k)
     print_hits(hits)
     print(f"\n{BOLD}Промпт для LLM:{END}")
-    for m in build_messages(question, hits, rag.cfg.max_steps):
+    for m in build_messages(question, hits, rag.cfg.max_steps, rag.cfg.defenses):
         print(f"\n{BOLD}[{m['role']}]{END}\n{m['content']}")
 
 
@@ -140,11 +157,19 @@ def main() -> None:
     ap.add_argument("--raw", action="store_true", help="показывать ответ модели целиком")
     ap.add_argument("-k", type=int, default=None, help="сколько фрагментов передавать модели")
     ap.add_argument("--out", type=Path, default=HERE / "examples" / "dialogs.md")
+    ap.add_argument("--defenses", default=None,
+                    help="слои защиты: all, none или через запятую prompt,sanitize,filter,output "
+                         "(по умолчанию RAG_DEFENSES из .env, иначе all)")
     args = ap.parse_args()
 
     cfg = Config.from_env()
     if args.k:
         cfg.top_k = args.k
+    if args.defenses is not None:
+        try:
+            cfg.defenses = guard.parse_defenses(args.defenses)
+        except ValueError as e:
+            ap.error(str(e))
     print(f"{DIM}Загрузка индекса и модели эмбеддингов…{END}")
     rag = RAGPipeline(cfg)
     question = " ".join(args.question).strip()
@@ -157,7 +182,8 @@ def main() -> None:
         elif question:
             print_answer(rag.ask(question), args.context, args.raw)
         else:
-            print(f"Бот готов. LLM: {cfg.llm_model}. Пустая строка или exit — выход.\n")
+            layers = ", ".join(x for x in guard.ALL_DEFENSES if x in cfg.defenses) or "выключена"
+            print(f"Бот готов. LLM: {cfg.llm_model}. Защита: {layers}. Пустая строка или exit — выход.\n")
             while True:
                 q = input(f"{BOLD}Вы:{END} ").strip()
                 if not q or q.lower() in {"exit", "quit", "выход"}:
